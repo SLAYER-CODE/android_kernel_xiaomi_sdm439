@@ -34,6 +34,11 @@ scripts/config --file "$OUT_DIR/.config" \
 
 make O="$OUT_DIR" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
+# --- KernelSU-Next (manual hooks) ---
+scripts/config --file "$OUT_DIR/.config" \
+    --enable CONFIG_KSU \
+    --enable CONFIG_KSU_MANUAL_HOOK
+
 # --- Build ---
 make O="$OUT_DIR" -j"$(nproc)" \
     ARCH=arm64 \
