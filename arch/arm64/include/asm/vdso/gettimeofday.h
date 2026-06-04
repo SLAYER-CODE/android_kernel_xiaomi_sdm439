@@ -19,16 +19,14 @@ static __always_inline
 int gettimeofday_fallback(struct __kernel_old_timeval *_tv,
 			  struct timezone *_tz)
 {
-	register struct timezone *tz asm("x1") = _tz;
-	register struct __kernel_old_timeval *tv asm("x0") = _tv;
-	register long ret asm ("x0");
-	register long nr asm("x8") = __NR_gettimeofday;
+	long ret;
 
 	asm volatile(
+	"       mov x8, %[nr]\n"
 	"       svc #0\n"
 	: "=r" (ret)
-	: "r" (tv), "r" (tz), "r" (nr)
-	: "memory");
+	: "r" (_tv), "r" (_tz), [nr] "r" (__NR_gettimeofday)
+	: "x8", "memory");
 
 	return ret;
 }
@@ -36,16 +34,14 @@ int gettimeofday_fallback(struct __kernel_old_timeval *_tv,
 static __always_inline
 long clock_gettime_fallback(clockid_t _clkid, struct __kernel_timespec *_ts)
 {
-	register struct __kernel_timespec *ts asm("x1") = _ts;
-	register clockid_t clkid asm("x0") = _clkid;
-	register long ret asm ("x0");
-	register long nr asm("x8") = __NR_clock_gettime;
+	long ret;
 
 	asm volatile(
+	"       mov x8, %[nr]\n"
 	"       svc #0\n"
 	: "=r" (ret)
-	: "r" (clkid), "r" (ts), "r" (nr)
-	: "memory");
+	: "r" (_clkid), "r" (_ts), [nr] "r" (__NR_clock_gettime)
+	: "x8", "memory");
 
 	return ret;
 }
@@ -53,16 +49,14 @@ long clock_gettime_fallback(clockid_t _clkid, struct __kernel_timespec *_ts)
 static __always_inline
 int clock_getres_fallback(clockid_t _clkid, struct __kernel_timespec *_ts)
 {
-	register struct __kernel_timespec *ts asm("x1") = _ts;
-	register clockid_t clkid asm("x0") = _clkid;
-	register long ret asm ("x0");
-	register long nr asm("x8") = __NR_clock_getres;
+	long ret;
 
 	asm volatile(
+	"       mov x8, %[nr]\n"
 	"       svc #0\n"
 	: "=r" (ret)
-	: "r" (clkid), "r" (ts), "r" (nr)
-	: "memory");
+	: "r" (_clkid), "r" (_ts), [nr] "r" (__NR_clock_getres)
+	: "x8", "memory");
 
 	return ret;
 }
