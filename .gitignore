@@ -5,3 +5,14 @@ out/
 *.tmp
 *.mod
 *.o.d
+
+# Build artifacts
+Compilations/
+Compilaciones/
+*.zip
+
+# User-specific
+AGENTS.md
+Bugs/
+*.swp
+*.swo
