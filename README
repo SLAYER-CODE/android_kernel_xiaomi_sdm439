@@ -1,48 +1,46 @@
-Kernel AOSPA Vauxite — Redmi 8A (olivelite)
-============================================
+Cómo compilar el kernel SDM439 4.19 para Redmi 8A (olivelite)
+==============================================================
 
-Linux 4.19.325 arm64 para AOSPA, basado en android-4.19-stable.
+Este documento cuenta mi experiencia compilando el kernel 4.19 del
+Redmi 8A para que funcione con Clang 19 (ANDROID21). Si tienes un
+SDM439 o un clon (olivelite, olivewood, cereus), esto te va a servir.
 
-Compilado con Clang 19.0.1 (ANDROID21). Este kernel es el que uso en mi
-Redmi 8A para AOSPA / Bliss ROM, con soporte para KernelSU-Next y NetHunter.
-
-El objetivo era tener un kernel funcional que compile con Clang 19 (el
-toolchain que usa Jprimero) sin errores, y que además tenga root con
-KernelSU-Next y soporte para NetHunter.
+Linux 4.19.325, basado en android-4.19-stable de AOSPA.
 
 ---------------------------------------------------------------------------
-Índice
+Requisitos
 ---------------------------------------------------------------------------
 
-1.  Build y problemas al compilar
-2.  Compatibilidad con Clang 19
-3.  Touchscreen ILITEK — pantalla que no dormía
-4.  KernelSU-Next (v3.2.0-legacy)
-5.  Arreglo de ksu_handle_sys_reboot
-6.  NetHunter
-7.  Ramas del repositorio
+Necesitas tres cosas:
+
+1. **Clang 19.0.1** — yo usé el ANDROID21 que usa Jprimero.
+   Debe estar en `/home/Tiopaz/NewSystem/Movil/Compiladores/ANDROID21/bin/`.
+
+2. **aarch64-linux-gnu-** — las binutils de GNU (para el linkeado).
+   En Ubuntu/Debian: `sudo apt install gcc-aarch64-linux-gnu`
+
+3. **Linux x86_64** — cualquier distro moderna sirve.
 
 ---------------------------------------------------------------------------
-1. Build y problemas al compilar
+Paso 1: La configuración
 ---------------------------------------------------------------------------
 
-El kernel original de AOSPA no compila directamente con Clang 19. Me
-encontré con varios errores de compilación que tuve que ir resolviendo
-uno por uno.
+El kernel de AOSPA ya tiene su configuración (`vauxite.config`). Esa
+config la saqué del kernel funcional de Jprimero.
+
+Pero hay una trampa: **hay que desactivar KGDB**. Clang 19 lo rechaza
+porque el inline asm del depurador usa un constraint que Clang no acepta.
 
 ```bash
-# Un solo comando, todo automático:
-./build-aospa.sh
-
-# O paso a paso (ver BUILD.md):
+export ANDROID21=/home/Tiopaz/NewSystem/Movil/Compiladores/ANDROID21
+export PATH=$ANDROID21/bin:$PATH
 export ARCH=arm64
 export CROSS_COMPILE=aarch64-linux-gnu-
-export PATH=/home/Tiopaz/NewSystem/Movil/Compiladores/ANDROID21/bin:$PATH
 
 rm -rf out && mkdir out
 cp vauxite.config out/.config
 
-# Obligatorio: desactivar KGDB
+# Esto es obligatorio si usas Clang 19:
 scripts/config --file out/.config \
     -d CONFIG_KGDB \
     -d CONFIG_KGDB_SERIAL_CONSOLE \
@@ -50,7 +48,16 @@ scripts/config --file out/.config \
     -d CONFIG_KGDB_KDB
 
 make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+```
 
+Si no desactivas KGDB, la compilación va a fallar con un error en
+`arch/arm64/include/asm/kgdb.h`. Te explico por qué más abajo.
+
+---------------------------------------------------------------------------
+Paso 2: Compilar
+---------------------------------------------------------------------------
+
+```bash
 make O=out -j$(nproc) \
     ARCH=arm64 \
     CROSS_COMPILE=aarch64-linux-gnu- \
@@ -58,188 +65,367 @@ make O=out -j$(nproc) \
     CLANG_TRIPLE=aarch64-linux-gnu- \
     LLVM_IAS=1 \
     KCFLAGS="-Wno-error"
-
-# Los archivos para flashear:
-# out/arch/arm64/boot/Image.gz-dtb
-# out/arch/arm64/boot/dtbo.img
 ```
 
-Los flags clave:
-- `CC=clang CLANG_TRIPLE=aarch64-linux-gnu-` — usa Clang como compilador
-- `LLVM_IAS=1` — usa el ensamblador de LLVM (no el de GNU)
-- `KCFLAGS="-Wno-error"` — sin esto, Clang 19 tira errores por warnings
-  que antes no existían y la compilación se detiene
+**Explicación de cada flag:**
 
-Requiere Clang 19.0.1 en la ruta `/home/Tiopaz/NewSystem/Movil/Compiladores/ANDROID21`
-y tener instalado `aarch64-linux-gnu-` (GNU binutils para el linkeado).
+| Flag | Qué hace | Por qué es necesario |
+|------|----------|---------------------|
+| `CC=clang` | Usa Clang como compilador en vez de GCC | Sin esto compila con GCC, pero queremos Clang 19 |
+| `CLANG_TRIPLE=aarch64-linux-gnu-` | Le dice a Clang que compile para ARM64 | Necesario para que genere código de 64 bits |
+| `LLVM_IAS=1` | Usa el ensamblador de LLVM | Si no, usa el de GNU y a veces hay diferencias |
+| `KCFLAGS="-Wno-error"` | Los warnings no detienen la compilación | **Clave.** Clang 19 encuentra warnings que GCC no veía. Sin esto, la compilación se detiene a medio camino. |
+
+Cuando termine, los archivos que necesitas están en:
+
+- `out/arch/arm64/boot/Image.gz-dtb` — el kernel + device tree
+- `out/arch/arm64/boot/dtbo.img` — el dtbo overlay
 
 ---------------------------------------------------------------------------
-2. Compatibilidad con Clang 19
+Paso 3: Empaquetar y flashear
 ---------------------------------------------------------------------------
 
-Este fue el primer problema. El kernel 4.19 fue escrito para GCC, y Clang 19
-es mucho más estricto con ciertas cosas. Estos son los parches que tuve que
-aplicar para que el kernel compile:
+Necesitas una plantilla AnyKernel3 o LOLZ (META-INF/, tools/,
+anykernel.sh). Copias los archivos y comprimís:
 
-| Archivo | Qué hice | Por qué fallaba |
+```bash
+mkdir -p /tmp/package
+cp out/arch/arm64/boot/Image.gz-dtb /tmp/package/
+cp out/arch/arm64/boot/dtbo.img /tmp/package/
+# Copiar META-INF/, tools/, anykernel.sh de una plantilla
+zip -r9 kernel.zip .
+```
+
+Llevas `kernel.zip` al teléfono, reinicias en OrangeFox / TWRP,
+lo flasheas desde `/sdcard1/` y reinicias.
+
+También podés usar el script automático `./build-aospa.sh` que hace
+todo de una (clean, config, build), pero igual tenés que empaquetar
+a mano porque no incluye la plantilla.
+
+---------------------------------------------------------------------------
+Problema 1: Clang 19 no compila el código original
+---------------------------------------------------------------------------
+
+El kernel 4.19 fue escrito para GCC. Cuando lo compilás con Clang 19,
+te tira tres errores que no existían antes.
+
+**Error 1 — kgdb.h:**
+```
+error: constraint 'I' is not a valid register constraint
+```
+La línea problemática: `asm volatile("brk %0" : : "I"(0x401));`
+
+Clang 19 no acepta `"I"` (constante inmediata) para una instrucción
+`brk`. Solo GCC lo permitía. La solución más simple: vaciar la función
+`arch_kgdb_breakpoint()`. KGDB es el depurador del kernel, no lo usa
+nadie en un teléfono.
+
+**Error 2 — stack_pointer.h:**
+```
+error: can't declare 'register' variable with 'asm' qualifier inside function
+```
+El código original declaraba `register unsigned long current_stack_pointer asm("sp");`.
+Clang 19 no permite agarrar el stack pointer con una variable de registro.
+
+Solución: convertirlo en una macro que hace `mov %0, sp` directamente
+en el ensamblador.
+
+**Error 3 — gettimeofday.h:**
+```
+error: 'asm' specifier for register variable is unsupported
+```
+Tres variables declaradas como `register ... asm("x0")`, `asm("x1")`,
+`asm("x8")`. Clang 19 rechaza las tres.
+
+Solución: pasar los registros como argumentos del bloque asm en vez
+de declararlos como variables de registro. El `x8` se mueve a mano
+con un `mov` antes de la instrucción SVC.
+
+**Resumen de parches:**
+
+| Archivo | El error | Cómo lo arreglé |
 |---------|----------|-----------------|
-| `arch/arm64/include/asm/kgdb.h` | Vacié la función `arch_kgdb_breakpoint()` | Clang 19 no acepta `"brk %0" : "I"(0x401)`. El constraint `"I"` para el valor inmediato 0x401 lo rechaza. |
-| `arch/arm64/include/asm/stack_pointer.h` | Cambié `register ... asm("sp")` por una macro que hace `mov %0, sp` | Clang 19 no permite declarar variables de registro con `asm("sp")` porque entra en conflicto con la ABI de AArch64. |
-| `arch/arm64/include/asm/vdso/gettimeofday.h` | Reemplacé `register ... asm("x0")`/`asm("x1")`/`asm("x8")` por argumentos de asm normales | Clang 19 rechaza el uso de registros dedicados como variables de registro. |
-| `fs/read_write.c` | Añadí un cast a `void *` en el callback de NFS | Clang 19 no permite asignar un puntero de función de un tipo a otro incompatible directamente. |
+| `arch/arm64/include/asm/kgdb.h` | `"I"(0x401)` no es válido en Clang 19 | Vacié la función `arch_kgdb_breakpoint()` |
+| `arch/arm64/include/asm/stack_pointer.h` | `register ... asm("sp")` no permitido | Macro con `mov %0, sp` |
+| `arch/arm64/include/asm/vdso/gettimeofday.h` | `register ... asm("x0/x1/x8")` no permitido | Argumentos asm normales + mov para x8 |
 
-Además, tuve que desactivar KGDB en la configuración. El inline asm de KGDB
-usa `"brk %0" : "I"(0x401)` y Clang 19 lo rechaza. No importa, KGDB no se usa.
+Ninguno de estos cambios modifica cómo funciona el kernel. Solo hacen
+que compile con Clang 19. Si usás GCC o Clang 14-17, no los necesitás.
 
-Y el flag `KCFLAGS="-Wno-error"` fue necesario porque Clang 19 encuentra
-warnings que GCC no veía. Sin ese flag, la compilación se detiene.
-
-Ninguno de estos cambios modifica el comportamiento del kernel. Solo hacen
-que compile con Clang 19. Si usas GCC o Clang 14-17, no los necesitas.
+Además: el flag `KCFLAGS="-Wno-error"` y desactivar KGDB son obligatorios.
+Sin eso, no compila.
 
 ---------------------------------------------------------------------------
-3. Touchscreen ILITEK — la pantalla no dormía
+Problema 2: La pantalla se despierta sola
 ---------------------------------------------------------------------------
 
-Este fue el problema más tedioso. Cuando apagaba la pantalla, el teléfono
-se despertaba solo después de unos ~4.5 segundos. En los logs aparecía:
+Después de loguear compilar y tener el kernel funcionando, apareció otro
+problema: cuando apagaba la pantalla, el teléfono se despertaba solo a
+los ~4.5 segundos. En los logs se veía:
 
 ```
 WAKE_REASON_GESTURE
 com.android.systemui:UNLOCK_DREAMING
 ```
 
-**Primer intento (malo):** Pensé que el problema era que el driver recargaba
-el firmware del touch cada vez que se activaba la pantalla. Hice un parche
-para saltar esa recarga (commit `5ec209bf`, descartado). Eso causaba que el
-touch no respondiera los primeros ~300ms después de encender la pantalla.
-Un desastre. Lo revertí.
+Este fue el más difícil de resolver, y al principio me equivoqué.
 
-**Solución real — Fix 1 (irq_wake):** El driver tenía `enable_irq_wake()`
-y `disable_irq_wake()` en el bloque de gestos (`if (idev->gesture)`).
-Incluso con los gestos desactivados, esas llamadas mantenían la IRQ del
-touch como fuente de wakeup. Las comenté. Ahora el touch no puede
-despertar el teléfono.
+**Mi primer intento (fracaso):** Pensé que el problema era que el driver
+del touch ILITEK recargaba el firmware completo cada vez que se encendía
+la pantalla. Hice un parche para saltar esa recarga. El resultado: el
+touch no respondía los primeros ~300ms después de encender la pantalla.
+Un desastre. Lo revertí inmediatamente.
 
-**Solución real — Fix 2 (orden de IRQ):** Cuando la pantalla se activaba,
-el proceso era:
-1. mdss (pantalla) llama a `xiaomi_sdm439_ilitek_call_resume_work()`
-2. Esa función encendía la IRQ del touch (`ilitek_plat_irq_enable()`)
-3. Luego programaba una workqueue para recargar el firmware
-4. Pero la IRQ ya estaba activa, y el IC del touch estaba en un estado
-   intermedio → eventos espurios
+**Solución real — Fix 1 (irq_wake):** Revisando el driver
+(`techpack/xiaomi-sdm439/touchscreen/ITK9881H/ilitek_main.c`),
+encontré que tenía `enable_irq_wake()` y `disable_irq_wake()` dentro
+del bloque de gestos (`if (idev->gesture)`). Incluso con los gestos
+desactivados desde Ajustes, esas funciones se ejecutaban y mantenían
+la IRQ del touch como fuente de wakeup.
 
-La solución fue mover `ilitek_plat_irq_enable()` desde la función de mdss
-hacia adentro de `ilitek_resume_work_handler()`, que se ejecuta después
-de que el firmware se recarga completamente. Así la IRQ solo se activa
-cuando el touch está listo.
+Las comenté. Ahora el touch no puede despertar el teléfono.
 
-**Nota:** Aunque el fix evita que el touch desencadene wakes, el verdadero
-culpable del despertar a los ~4.5 segundos es SystemUI (el Doze/Dream
-service de Android). Si el problema persiste, desactivar "Ambient display"
-y "Levantar para activar" en Ajustes > Pantalla.
+**Solución real — Fix 2 (orden de IRQ):** Cuando la pantalla se activa,
+el proceso normal era:
 
----------------------------------------------------------------------------
-4. KernelSU-Next v3.2.0-legacy
----------------------------------------------------------------------------
+1. El driver de pantalla (mdss) llama a `xiaomi_sdm439_ilitek_call_resume_work()`
+2. Esa función habilita la IRQ del touch (`ilitek_plat_irq_enable()`)
+3. Después programa una tarea para recargar el firmware
+4. Pero la IRQ ya está activa, y el chip del touch está en un estado
+   intermedio → genera eventos falsos de toque
 
-KernelSU-Next da acceso root sin modificar las particiones del sistema.
-Se puede ocultar de apps bancarias usando versiones "spoofed" del APK.
+La solución: mover `ilitek_plat_irq_enable()` desde la función de mdss
+hacia adentro del `ilitek_resume_work_handler()`, que se ejecuta después
+de que el firmware se termina de recargar. Así la IRQ solo se activa
+cuando el touch está listo para funcionar.
 
-Elegí la rama `legacy` porque los kernels 4.19 tienen kprobes inestables.
-Los hooks manuales son más confiables y evitan bootloops.
+**¿Después de todo esto se solucionó?** Parcialmente. El touch ya no
+despierta el teléfono, pero el despertar a los ~4.5 segundos sigue
+pasando si tenés activado Ambient Display o "Levantar para activar"
+en Ajustes > Pantalla. Eso no es culpa del kernel — es SystemUI de
+Android que pide el wake desde el Doze/Dream service.
 
-Lo que hice para integrarlo:
-1. Cloné KernelSU-Next (rama `legacy`) en la raíz del kernel
-2. Creé un symlink: `drivers/kernelsu/` → `KernelSU-Next/kernel/`
-3. Añadí `obj-$(CONFIG_KSU) += kernelsu/` al final de `drivers/Makefile`
-4. Añadí `source "drivers/kernelsu/Kconfig"` al final de `drivers/Kconfig`
-5. Inserté hooks manuales en 5 syscalls del kernel:
-   - `fs/exec.c` — `ksu_handle_execveat`
-   - `fs/open.c` — `ksu_handle_faccessat`
-   - `fs/read_write.c` — `ksu_handle_sys_read`
-   - `fs/stat.c` — `ksu_handle_stat`
-   - `kernel/reboot.c` — `ksu_handle_sys_reboot`
-6. En la configuración: `CONFIG_KSU=y` y `CONFIG_KSU_MANUAL_HOOK=y`
-
-Además, el Kbuild de KernelSU-Next aplica parches automáticos a:
-`fs/namespace.c`, `fs/internal.h`, `include/linux/seccomp.h`,
-`security/selinux/*` — todo en tiempo de compilación.
+Para que duerma del todo: desactivar "Pantalla ambiente" y
+"Levantar para activar" en Ajustes.
 
 ---------------------------------------------------------------------------
-5. Arreglo de ksu_handle_sys_reboot
+Archivos importantes en este repositorio
 ---------------------------------------------------------------------------
 
-Este error me tuvo horas. KernelSU-Next no funcionaba. `ksud` (el daemon
-de KernelSU) siempre devolvía error.
+| Archivo | Qué es |
+|---------|--------|
+| `vauxite.config` | La configuración del kernel |
+| `build-aospa.sh` | Script para compilar de una |
+| `BUILD.md` | Guía de compilación detallada |
+| `arch/arm64/include/asm/kgdb.h` | Parcheado para Clang 19 |
+| `arch/arm64/include/asm/stack_pointer.h` | Parcheado para Clang 19 |
+| `arch/arm64/include/asm/vdso/gettimeofday.h` | Parcheado para Clang 19 |
+| `techpack/.../ilitek_main.c` | Driver ILITEK con fixes de wake |
 
-**Cómo funciona la supercall de KernelSU:**
-- `ksud` llama al syscall `reboot()` con valores especiales:
-  `magic1 = 0xDEADBEEF`, `magic2 = 0xCAFEBABE`
-- El hook en `kernel/reboot.c` detecta esos valores y, en vez de reiniciar,
-  escribe el file descriptor del driver de KSU en el cuarto argumento
-- `ksud` recibe el fd y lo usa para comunicarse con el kernel
+---------------------------------------------------------------------------
+Nota final
+---------------------------------------------------------------------------
 
-**El error:** KernelSU-Next incluye el hook con esta firma:
+Este kernel es el resultado de probar, equivocarme y corregir. Si estás
+compilando para un SDM439, espero que te ahorre los errores que yo tuve.
+Cada parche está documentado en los commits de la rama `vauxite`.
+
+===================================================================
+KernelSU-Next v3.2.0-legacy
+===================================================================
+
+Después de tener el kernel base compilando correctamente, agregué
+soporte para KernelSU-Next. Esto da acceso root al teléfono sin
+modificar las particiones system/vendor.
+
+Elegí la rama `legacy` de KernelSU-Next porque los kernels 4.19
+tienen kprobes inestables (se usa `main` para GKI 6.x y `next` para
+no-GKI 5.10+). Los hooks manuales son más confiables y evitan
+bootloops.
+
+---------------------------------------------------------------------------
+Integración paso a paso
+---------------------------------------------------------------------------
+
+**1. Clonar KernelSU-Next (rama legacy):**
+
+```bash
+git clone --depth=1 --branch=legacy \
+    https://github.com/KernelSU-Next/KernelSU-Next.git
+```
+
+**2. Crear el symlink:**
+
+```bash
+ln -sf ../KernelSU-Next/kernel drivers/kernelsu
+```
+
+**3. Modificar drivers/Makefile (agregar al final):**
+
+```makefile
+obj-$(CONFIG_KSU) += kernelsu/
+```
+
+**4. Modificar drivers/Kconfig (agregar antes del endmenu):**
+
+```kconfig
+source "drivers/kernelsu/Kconfig"
+```
+
+**5. Insertar hooks manuales en 5 archivos del kernel:**
+
+Cada hook se protege con `#ifdef CONFIG_KSU` para que no afecte
+builds sin KernelSU.
+
+| Archivo | Hook | Qué hace |
+|---------|------|----------|
+| `fs/exec.c` | `ksu_handle_execveat` | Intercepta ejecución de binarios (para dar su a procesos) |
+| `fs/open.c` | `ksu_handle_faccessat` | Intercepta accesos a archivos (ocultar/proteger rutas) |
+| `fs/read_write.c` | `ksu_handle_sys_read` | Intercepta lecturas de archivos (filtrado de contenido) |
+| `fs/stat.c` | `ksu_handle_stat` | Intercepta consultas de estado de archivos (ocultar archivos) |
+| `kernel/reboot.c` | `ksu_handle_sys_reboot` | Supercall — permite a `ksud` obtener el fd del driver |
+
+**6. Activar en la configuración:**
+
+```bash
+scripts/config --file out/.config \
+    --enable CONFIG_KSU \
+    --enable CONFIG_KSU_MANUAL_HOOK
+```
+
+Nota: `CONFIG_KSU_MANUAL_HOOK` se auto-habilita cuando CONFIG_KPROBES
+no está activo. No usar `CONFIG_KSU_KPROBES_HOOK` en kernels < 5.10.
+
+**7. Parches automáticos del Kbuild:**
+
+Al compilar con `CONFIG_KSU=y`, KernelSU-Next aplica parches
+automáticos a:
+
+| Archivo | Cambio |
+|---------|--------|
+| `fs/internal.h` | Declara `path_umount()` |
+| `fs/namespace.c` | Añade `can_umount()` + `path_umount()` (desmontar puntos de root) |
+| `include/linux/seccomp.h` | Añade `atomic_t filter_count` a `struct seccomp` |
+| `security/selinux/*` | Introduce helpers `selinux_inode()` + `selinux_cred()` |
+
+No requieren intervención manual — se aplican solos al compilar.
+
+**8. Compilar (con KSU activado):**
+
+```bash
+./build-aospa.sh
+```
+
+El script ya tiene `--enable CONFIG_KSU` y `--enable CONFIG_KSU_MANUAL_HOOK`.
+Si querés compilar a mano, agregá esos flags antes del `make`.
+
+-----------------------------------------------------------------------
+El bug de ksu_handle_sys_reboot (EBADF)
+-----------------------------------------------------------------------
+
+Este error me tuvo horas. KernelSU-Next no funcionaba. En la app de
+KernelSU, al ejecutar `su`, solo aparecía:
+
+```
+Error: Bad file descriptor (os error 9)
+```
+
+En el log de Android (Bugs/logcat.txt línea 3486):
+```
+E KernelSU Next: ksud::cli: Error: Bad file descriptor (os error 9)
+```
+
+El reporte completo está en `Bugs/KernelSU_Next_bugreport_2026-06-04_18_21.tar.gz`.
+
+**Cómo funciona la supercall:**
+
+`ksud` llama al syscall `reboot()` con valores mágicos especiales:
+`magic1 = 0xDEADBEEF`, `magic2 = 0xCAFEBABE`. El hook en
+`kernel/reboot.c` detecta esos valores y, en vez de reiniciar,
+escribe el file descriptor del driver de KSU en el cuarto argumento.
+`ksud` recibe el fd y lo usa para comunicarse con el kernel.
+
+**El error:**
+
+El hook que incluía KernelSU-Next declaraba:
+
 ```c
 extern int ksu_handle_sys_reboot(int *magic1, int *magic2,
                                   unsigned int *cmd, void __user **arg);
 ```
-Pero la función real en `KernelSU-Next/kernel/supercall.c` espera los
-valores directamente, no punteros:
+
+Pero la función real en `KernelSU-Next/kernel/supercall.c` espera
+los valores directamente, NO punteros:
+
 ```c
 int ksu_handle_sys_reboot(int magic1, int magic2,
                            unsigned int cmd, void __user *arg);
 ```
 
 ¿Qué pasaba? En lugar de pasar los valores mágicos `0xDEADBEEF` y
-`0xCAFEBABE`, se estaban pasando las direcciones de stack donde estaban
-guardados. La función recibía basura (los 32 bits bajos de una dirección
-de stack), nunca reconocía los valores mágicos, y `ksud` obtenía `EBADF`.
+`0xCAFEBABE`, se estaban pasando las direcciones de stack donde
+estaban guardados. La función recibía basura (los 32 bits bajos de
+una dirección de stack), nunca reconocía los valores mágicos, y
+`ksud` obtenía `EBADF` (Bad file descriptor).
 
-**Solución:** Cambiar la declaración y la llamada para pasar los argumentos
-por valor, no por puntero. KernelSU-Next funciona perfectamente después.
+**La solución:**
 
----------------------------------------------------------------------------
-6. NetHunter
----------------------------------------------------------------------------
+Cambiar la declaración y la llamada para pasar los argumentos por
+valor, no por puntero:
 
-Después añadí soporte para NetHunter. NetHunter (Kali Nethunter) necesita
-drivers específicos del kernel para funcionar: monitor mode en WiFi, HID
-attacks, USB gadget, RNDIS, etc.
+```c
+extern int ksu_handle_sys_reboot(int magic1, int magic2,
+                                  unsigned int cmd, void __user *arg);
 
-Cambios en la configuración del kernel (`vauxite.config`):
-- MT7601U — WiFi USB para monitor mode
-- Bluetooth HID
-- USB gadget (RNDIS, serial)
-- MAC80211
-- HIDRAW
-- Serial (para conexiones por UART)
-- NFS/SMB — montar carpetas compartidas
-- NETLINK_DIAG
-- VSOCKETS (comunicación host-huésped)
-- Pro-FS
+// En la llamada:
+ksu_handle_sys_reboot(magic1, magic2, cmd, arg);
+```
 
-Además, el NFS `readpage_async_filler` necesitaba un cast a `void *`
-para compilar con Clang 19 (el mismo problema de tipos de función
-incompatibles mencionado antes).
+Después de este fix, el hook funciona correctamente y `ksud` recibe
+el file descriptor del driver KSU.
 
----------------------------------------------------------------------------
-7. Ramas del repositorio
----------------------------------------------------------------------------
+-----------------------------------------------------------------------
+Verificar que KernelSU funciona
+-----------------------------------------------------------------------
 
-Organicé todo en tres ramas, cada una encima de la anterior:
+Después de flashear el kernel y arrancar el teléfono:
 
-| Rama | Contenido |
-|------|-----------|
-| `vauxite` | Base: Clang 19 compat + build script + ILITEK fixes |
-| `vauxite-Ksu-Next` | Todo lo de vauxite + KernelSU-Next |
-| `vauxite-Ksu-Next-Nethunter` | Todo lo anterior + NetHunter |
+```bash
+adb shell su -c dmesg | grep KernelSU
+```
 
-La rama `vauxite-Ksu-Next-Nethunter` es la más completa. Las otras dos
-existen para tener versiones más limpias sin funcionalidades que no todos
-necesitan.
+Deberías ver:
 
----------------------------------------------------------------------------
+```
+KernelSU: newfstatat su->sh!
+KernelSU: faccessat su->sh!
+KernelSU: do_execveat_common su found
+```
 
-Para compilar: ver `BUILD.md` (guía detallada paso a paso).
+Si ves esos mensajes, KernelSU-Next está funcionando.
+
+-----------------------------------------------------------------------
+Archivos de bug reporting
+-----------------------------------------------------------------------
+
+La carpeta `Bugs/` contiene los reportes originales del momento
+en que KernelSU no funcionaba (antes del fix):
+
+| Archivo | Qué contiene |
+|---------|-------------|
+| `basic.txt` | Información del dispositivo y kernel |
+| `logcat.txt` | Log completo de Android |
+| `process.txt` | Procesos corriendo |
+| `props.txt` | Propiedades del sistema |
+| `KernelSU_Next_bugreport_2026-06-04_18_21.tar.gz` | Reporte de la app de KernelSU-Next |
+| `dmesg.txt` | Kernel log |
+| `mounts.txt` | Puntos de montaje |
+| `modules.json` | Módulos cargados |
+| `adb_details.txt` | Detalles de adb |
+| `adb_tree.txt` | Árbol de procesos |
+| `bootlog.tar.gz` | Log de boot |
+| `pstore.tar.gz` | Pstore (crash logs) |
+| `tombstones.tar.gz` | Tombstones (crashes de apps nativas) |
+| `filesystems.txt` | Sistemas de archivos |
+| `ksu_size.txt` | Tamaño de binarios KSU |
