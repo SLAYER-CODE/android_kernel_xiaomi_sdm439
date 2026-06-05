@@ -436,6 +436,8 @@ void ilitek_resume_work_handler(struct work_struct *p_work)
 
 	mutex_unlock(&idev->touch_mutex);
 
+	ilitek_plat_irq_enable();
+
 	ipio_debug("LCD download code end\n");
 }
 
@@ -776,7 +778,6 @@ void xiaomi_sdm439_ilitek_call_resume_work(void)
 		ipio_err("start touch_resume_workqueue failed\n");
 	}
 	ilitek_tddi_touch_release_all_point();
-	ilitek_plat_irq_enable();
 
 	ilitek_tddi_wq_ctrl(WQ_ESD, ENABLE);
 	ilitek_tddi_wq_ctrl(WQ_BAT, ENABLE);
