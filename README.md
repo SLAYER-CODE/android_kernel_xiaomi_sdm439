@@ -3,12 +3,33 @@ Kernel AOSPA Vauxite — Redmi 8A (olivelite)
 
 Linux 4.19.325 arm64 para AOSPA, basado en android-4.19-stable.
 
-Compilado con Clang 19.0.1 (ANDROID21). Este kernel es el que uso en mi
-Redmi 8A para AOSPA / Bliss ROM, con soporte para KernelSU-Next y NetHunter.
+**Distribución:** Arch Linux. Mi máquina tiene 23 GB de RAM, y aún así
+la compilación se pone justa. El paso final (`ldd`) consume mucha memoria
+porque linkea todo el kernel. **Necesitás mínimo 20 GB de RAM disponibles,
+si no la compilación falla por falta de memoria.**
 
-El objetivo era tener un kernel funcional que compile con Clang 19 (el
-toolchain que usa Jprimero) sin errores, y que además tenga root con
-KernelSU-Next y soporte para NetHunter.
+**Toolchains disponibles en mi máquina:**
+
+| Toolchain | Versión | Ruta |
+|-----------|---------|------|
+| **ANDROID21** | Clang 19.0.1 (usado) | `/home/Tiopaz/NewSystem/Movil/Compiladores/ANDROID21` |
+| ANDROID15 | Clang 18.0.1 | `/home/Tiopaz/NewSystem/Movil/Compiladores/ANDROID15` |
+| proton-clang | Clang 13.0.0 | `/home/Tiopaz/NewSystem/Movil/Compiladores/proton-clang` |
+
+Este kernel lo compilo con **Clang 19.0.1 (ANDROID21)**, el mismo que usa
+Jprimero. Con Clang 13 (proton) también compila sin los parches de
+compatibilidad, pero Clang 19 es más estricto y tuve que arreglar varios
+errores.
+
+**Linking:** la etapa de `ld` (linkear la imagen final del kernel) es
+la que más RAM consume. Si tenés menos de 20 GB, la compilación puede
+morir con un error de memoria o congelar la máquina. Asegurate de tener
+suficiente swap si estás justo.
+
+Este kernel es el que uso en mi Redmi 8A para AOSPA / Bliss ROM, con
+soporte para KernelSU-Next y NetHunter. El objetivo era tener un kernel
+funcional que compile con Clang 19 sin errores, y que además tenga root
+con KernelSU-Next y soporte para NetHunter.
 
 ---------------------------------------------------------------------------
 Índice
