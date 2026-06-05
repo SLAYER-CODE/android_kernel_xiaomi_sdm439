@@ -7,6 +7,29 @@ SDM439 o un clon (olivelite, olivewood, cereus), esto te va a servir.
 
 Linux 4.19.325, basado en android-4.19-stable de AOSPA.
 
+**Distribución:** Arch Linux. Mi máquina tiene 23 GB de RAM, y aún así
+la compilación se pone justa. El paso final (`ld`) consume mucha memoria
+porque linkea todo el kernel. **Necesitás mínimo 20 GB de RAM disponibles,
+si no la compilación falla por falta de memoria.**
+
+**Toolchains disponibles en mi máquina:**
+
+| Toolchain | Versión | Ruta |
+|-----------|---------|------|
+| **ANDROID21** | Clang 19.0.1 (usado) | `/home/Tiopaz/NewSystem/Movil/Compiladores/ANDROID21` |
+| ANDROID15 | Clang 18.0.1 | `/home/Tiopaz/NewSystem/Movil/Compiladores/ANDROID15` |
+| proton-clang | Clang 13.0.0 | `/home/Tiopaz/NewSystem/Movil/Compiladores/proton-clang` |
+
+Este kernel lo compilo con **Clang 19.0.1 (ANDROID21)**, el mismo que usa
+Jprimero. Con Clang 13 (proton) también compila sin los parches de
+compatibilidad, pero Clang 19 es más estricto y tuve que arreglar varios
+errores.
+
+**Linking:** la etapa de `ld` (linkear la imagen final del kernel) es
+la que más RAM consume. Si tenés menos de 20 GB, la compilación puede
+morir con un error de memoria o congelar la máquina. Asegurate de tener
+suficiente swap si estás justo.
+
 ---------------------------------------------------------------------------
 Requisitos
 ---------------------------------------------------------------------------
