@@ -371,7 +371,7 @@ int ilitek_tddi_sleep_handler(int mode)
 				idev->gesture_debug = true;
 			if (idev->gesture_move_code(idev->gesture_mode) < 0)
 				ipio_err("Move gesture code failed\n");
-			enable_irq_wake(idev->irq_num);
+			//enable_irq_wake(idev->irq_num);
 			ilitek_plat_irq_enable();
 		} else {
 			if (ilitek_tddi_ic_func_ctrl("sleep", DEEP_SLEEP_IN) < 0)
@@ -392,7 +392,7 @@ int ilitek_tddi_sleep_handler(int mode)
 			if (!idev->irq_num) {
 				ipio_err("gpio_to_irq (%d) is incorrect\n", idev->irq_num);
 			} else {
-				disable_irq_wake(idev->irq_num);
+				//disable_irq_wake(idev->irq_num);
 			}
 		}
 		/* Set tp as demo mode and reload code if it's iram. */
