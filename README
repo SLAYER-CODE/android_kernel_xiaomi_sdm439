@@ -204,25 +204,186 @@ por valor, no por puntero. KernelSU-Next funciona perfectamente después.
 6. NetHunter
 ---------------------------------------------------------------------------
 
-Después añadí soporte para NetHunter. NetHunter (Kali Nethunter) necesita
-drivers específicos del kernel para funcionar: monitor mode en WiFi, HID
-attacks, USB gadget, RNDIS, etc.
+NetHunter (Kali NetHunter) convierte el teléfono en una plataforma de
+pentesting. Necesita drivers específicos en el kernel para funcionar:
+monitor mode en WiFi, HID attacks, USB gadget attacks, RNDIS, etc.
 
-Cambios en la configuración del kernel (`vauxite.config`):
-- MT7601U — WiFi USB para monitor mode
-- Bluetooth HID
-- USB gadget (RNDIS, serial)
-- MAC80211
-- HIDRAW
-- Serial (para conexiones por UART)
-- NFS/SMB — montar carpetas compartidas
-- NETLINK_DIAG
-- VSOCKETS (comunicación host-huésped)
-- Pro-FS
+**Todos los cambios que hice fueron en la configuración del kernel
+(`vauxite.config`), no en el código fuente** (con una excepción:
+el fix de NFS para Clang 19). Solo edité el `.config` y corrí
+`olddefconfig` para resolver dependencias.
 
-Además, el NFS `readpage_async_filler` necesitaba un cast a `void *`
-para compilar con Clang 19 (el mismo problema de tipos de función
-incompatibles mencionado antes).
+Todos los drivers los puse como `=y` (built-in), no como `=m` (módulo).
+Explico por qué abajo.
+
+---------------------------------------------------------------------------
+6a. Drivers para NetHunter
+---------------------------------------------------------------------------
+
+**WiFi USB externo:**
+Dispositivos conectados por USB
+```
+CONFIG_MT7601U=y
+CONFIG_USB_RTL8150=y
+CONFIG_USB_LAN78XX=y
+```
+
+**MAC80211 (pila WiFi moderna):**
+Sin esto, los adaptadores externos no entienden 802.11
+```
+CONFIG_MAC80211=y
+CONFIG_MAC80211_LEDS=y
+CONFIG_MAC80211_MESH=y
+```
+
+**Bluetooth:**
+Para teclados, ratones y ataques HID Bluetooth
+```
+CONFIG_BT_HCIBTUSB=y
+CONFIG_BT_HCIBTUSB_BCM=y
+CONFIG_BT_HCIBTUSB_RTL=y
+CONFIG_BT_HCIUART=y
+CONFIG_BT_HCIUART_H4=y
+CONFIG_BT_HCIBCM203X=y
+CONFIG_BT_HCIBPA10X=y
+CONFIG_BT_HCIBFUSB=y
+CONFIG_BT_HCIVHCI=y
+CONFIG_BT_BREDR=y
+CONFIG_BT_RFCOMM=y
+CONFIG_BT_RFCOMM_TTY=y
+CONFIG_BT_BNEP=y
+CONFIG_BT_BNEP_MC_FILTER=y
+CONFIG_BT_BNEP_PROTO_FILTER=y
+CONFIG_BT_HIDP=y
+CONFIG_BT_HS=y
+CONFIG_BT_LE=y
+CONFIG_BT_LEDS=y
+```
+
+**USB Gadget:**
+Hace que el teléfono emule dispositivos (Ethernet, serial, HID)
+```
+CONFIG_USB_CONFIGFS_ACM=y
+CONFIG_USB_CONFIGFS_OBEX=y
+CONFIG_USB_CONFIGFS_ECM=y
+CONFIG_USB_CONFIGFS_ECM_SUBSET=y
+CONFIG_USB_CONFIGFS_EEM=y
+```
+
+**HIDRAW:**
+Para ataques HID (teclado USB BadUSB)
+```
+CONFIG_HIDRAW=y
+CONFIG_HID_BATTERY_STRENGTH=y
+```
+
+**Serial USB:**
+Para conectarse a routers, switches, micros por UART
+```
+CONFIG_USB_SERIAL_GENERIC=y
+CONFIG_USB_SERIAL_CH341=y
+CONFIG_USB_SERIAL_CP210X=y
+CONFIG_USB_SERIAL_FTDI_SIO=y
+CONFIG_USB_SERIAL_PL2303=y
+```
+
+**RNDIS:**
+Compartir internet o acceder como USB tether
+```
+CONFIG_USB_NET_RNDIS_HOST=y
+CONFIG_USB_NET_RNDIS_WLAN=y
+CONFIG_USB_IPHETH=y
+```
+
+**NFS:**
+Para montar por red sin depender de Android
+```
+CONFIG_NFS_FS=y
+CONFIG_NFS_V2=y
+CONFIG_NFS_V3=y
+CONFIG_NFS_V4=y
+CONFIG_LOCKD=y
+CONFIG_SUNRPC=y
+```
+Además de la configuración, hice un fix para que compile con Clang 19:
+`fs/read_write.c` necesitaba un cast a `void *` en el callback
+`readpage_async_filler` (el compilador no aceptaba tipos de puntero
+a función incompatibles).
+
+**Networking extra:**
+```
+CONFIG_VSOCKETS=y        # Comunicación host-huésped VM
+CONFIG_NETLINK_DIAG=y     # Diagnóstico de sockets para monitor mode
+```
+
+**SYSVIPC:**
+Necesario para que algunos procesos de NetHunter (y herramientas
+Unix en general) usen colas de mensajes y memoria compartida
+```
+CONFIG_SYSVIPC=y
+```
+
+---------------------------------------------------------------------------
+6b. ¿Por qué usé =y (built-in) y no =m (módulo)?
+---------------------------------------------------------------------------
+
+El kernel de Android sí soporta módulos (CONFIG_MODULES=y), pero
+usarlos directamente no es práctico en un teléfono por varias
+razones:
+
+**1. Firma obligatoria de módulos (CONFIG_MODULE_SIG_FORCE=y)**
+
+El kernel tiene activada la verificación de firmas en módulos.
+Revisalo vos mismo en `vauxite.config`:
+```
+CONFIG_MODULE_SIG=y
+CONFIG_MODULE_SIG_FORCE=y
+CONFIG_MODULE_SIG_ALL=y
+```
+Esto significa que CUALQUIER archivo `.ko` que quieras cargar debe
+estar firmado con la clave privada del kernel en el momento de la
+compilación. Si compilás un driver como `=m`, después tenés que
+firmarlo a mano con `scripts/sign-file`, y funciona solo para esa
+compilación específica. En la práctica: una complicación al pedo.
+
+**2. Android no carga módulos al arrancar**
+
+En un Linux de escritorio, los módulos están en `/lib/modules/` y
+se cargan automáticamente con `modprobe` cuando se necesita un driver.
+Android no tiene esto. No hay un init standard que explore y cargue
+módulos del kernel al boot. Tendrías que:
+- Copiar los `.ko` a una partición como `/vendor/lib/modules/`
+- Cargarlos manualmente con `insmod` después de cada boot, o
+- Escribir un servicio init personalizado
+
+Si el adaptador WiFi que querés usar necesita el driver antes de que
+termine el boot, no sirve. Con `=y`, el driver ya está disponible
+desde que arranca el kernel.
+
+**3. Plug-and-play con dispositivos USB**
+
+NetHunter es todo sobre conectar cosas por USB: adaptadores WiFi
+(MT7601U), serial UART (CP210X, FTDI, CH341), teclados HID. Cuando
+conectás un adaptador WiFi a un teléfono, el kernel lo detecta y
+busca el driver al instante.
+- Con `=y`: el driver está en la imagen del kernel → el dispositivo
+  funciona al conectarlo sin hacer nada más
+- Con `=m`: el kernel encuentra el dispositivo pero no tiene el
+  driver → necesitás cargar el módulo a mano cada vez que conectás
+  algo nuevo
+
+Para un escenario de pentesting donde querés cambiar de adaptadores
+rápido, no podés andar cargando módulos a mano cada vez.
+
+**4. El tamaño no es problema**
+
+Los drivers que agregué ocupan unos pocos kilobytes en la imagen del
+kernel. El `Image.gz-dtb` final pesa ~18 MB. No hay razón para
+ahorrar espacio en un SDM439 con 3-4 GB de RAM.
+
+**En resumen:** `=y` es más simple, más confiable, y no tiene
+desventajas reales en este hardware. Los módulos (`=m`) serían una
+optimización innecesaria que solo agrega pasos extra sin beneficio.
 
 ---------------------------------------------------------------------------
 7. Ramas del repositorio
