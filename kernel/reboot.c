@@ -18,7 +18,7 @@
 #include <linux/uaccess.h>
 
 #ifdef CONFIG_KSU
-extern int ksu_handle_sys_reboot(int *magic1, int *magic2, unsigned int *cmd,
+extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,
 			      void __user **arg);
 #endif
 
@@ -318,7 +318,7 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
 	int ret = 0;
 
 #ifdef CONFIG_KSU
-	ksu_handle_sys_reboot(&magic1, &magic2, &cmd, &arg);
+	ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
 #endif
 
 	/* We only trust the superuser with rebooting the system. */
