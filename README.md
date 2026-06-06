@@ -599,3 +599,79 @@ Android no usa uclamp con granularidad fina. Sin beneficio real.
 
 La rama `vauxite-Ksu-Next-Lolz-v29` tiene 4 features portadas de LOLZ.
 La única pendiente que vale la pena es RT Softirq Aware Scheduling.
+
+-----------------------------------------------------------------------------
+8f. Cambios adicionales de LOLZ v29 — Clasificación por impacto/riesgo
+-----------------------------------------------------------------------------
+
+Esta sección analiza el resto de cambios que tiene LOLZ v29 y que podrían
+aplicarse a AOSPA, clasificados por impacto real y riesgo de implementación.
+
+**Ya aplicados (TIER 1 completado):**
+- Schedutil rate limits (`SCHEDUTIL_UP_RATE_LIMIT=500`, `DOWN=1000`)
+- Dead Code Elimination (`CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y`)
+- CFQ Group IO (`CONFIG_CFQ_GROUP_IOSCHED=y`)
+
+🟢 **TIER 1 — Definitivamente vale la pena**
+
+| Feature | Impacto | Riesgo | Esfuerzo | Por qué |
+|---------|---------|--------|----------|---------|
+| Schedutil rate limits | 🔥 Alto | 🟢 Muy bajo | 1 línea config | ✅ Ya aplicado. UP=500μs vs stock >5000μs. El CPU responde más rápido |
+| Simple LMK | 🔥 Alto | 🟡 Medio | 3-5 archivos | ✅ Ya aplicado. Mejor gestión RAM en 3-4 GB |
+| Dead Code Elimination | 🟡 Medio | 🟢 Muy bajo | 1 línea config | ✅ Ya aplicado. Kernel ~15-20% más pequeño |
+| CFQ Group IO | 🔥 Alto | 🟢 Muy bajo | 1 línea config | ✅ Ya aplicado. Foreground no se traba con I/O background |
+
+🟡 **TIER 2 — Vale la pena, pendiente de aplicar**
+
+| Feature | Impacto | Riesgo | Esfuerzo | Archivos involucrados |
+|---------|---------|--------|----------|----------------------|
+| IRQ Sbalance | 🟡 Medio | 🟢 Bajo | 3 archivos | `kernel/irq/sbalance.c`, Kconfig, Makefile |
+| PSTORE (RAM+console+pmsg) | 🟢 Bajo (perf) 🔥 (debug) | 🟢 Muy bajo | Config | `CONFIG_PSTORE_RAM`, `_CONSOLE`, `_PMSG` |
+| EROFS kthread + HIPRI | 🟡 Medio | 🟢 Bajo | Config | `CONFIG_EROFS_FS_PCPU_KTHREAD`, `_HIPRI` |
+| Extra crypto (ChaCha20, CMAC, CTR, XCBC) | 🟢 Bajo | 🟢 Muy bajo | Config | `CONFIG_CRYPTO_CHACHA20POLY1305`, `_CMAC`, etc. |
+| LIRC / RC Core | 🟢 Bajo (IR) | 🟢 Muy bajo | Config | `CONFIG_LIRC`, `CONFIG_RC_CORE`, `CONFIG_RC_DECODERS` |
+| Backlight KTD3136 + TI LMU | 🟡 Medio (brillo) | 🟢 Bajo | Config | `CONFIG_BACKLIGHT_KTD3136_MI439`, `CONFIG_MFD_TI_LMU_MI439` |
+| Fingerprint (FPC + Goodix) | 🟢 Bajo | 🟢 Muy bajo | Config | `CONFIG_FPR_FPC_MI439`, `CONFIG_FINGERPRINT_GOODIX_GF3208` |
+| Incrementar UCLAMP buckets | 🟢 Bajo | 🟢 Bajo | Config | `CONFIG_UCLAMP_BUCKETS_COUNT=20` |
+
+🔵 **TIER 3 — Poco impacto, esfuerzo bajo (opcionales)**
+
+| Feature | Impacto | Riesgo | Esfuerzo |
+|---------|---------|--------|----------|
+| `CONFIG_TRACE_GPU_MEM` | 🟢 Bajo (debug GPU) | 🟢 Muy bajo | Config |
+| `CONFIG_GKI_HIDDEN_GPU_CONFIGS` | 🟢 Bajo | 🟢 Muy bajo | Config |
+| Initramfs compresión LZMA/XZ | 🟢 Bajo | 🟢 Muy bajo | Config |
+| `CONFIG_SONY_FF` (control PS) | 🟢 Bajo | 🟢 Muy bajo | Config |
+| `CONFIG_COMPAT_VDSO` | 🟢 Bajo | 🟢 Muy bajo | Config |
+
+🔴 **TIER 4 — NO recomendado**
+
+| Feature | Riesgo | Razón |
+|---------|--------|-------|
+| ⚠️ Fast Charge Forzado (`fastchg.h`) | 🔴 ALTO | Puede dañar puerto USB al forzar corriente sin negociación correcta |
+| ⚠️ CASS Scheduler | 🔴 ALTO | Cambiar planificador de tareas completo. Inestable, bootloop potencial |
+| ⚠️ CPU Input Boost (LOLZ custom) | 🔴 Innecesario | AOSPA ya tiene `CONFIG_CPU_BOOST=y` (Qualcomm stock). Agregar otro encima conflictúa |
+| ⚠️ PELT Compatibility Layer | 🔴 Medio-Alto | Complejidad extra, riesgo silencioso de balanceo dañado |
+
+-----------------------------------------------------------------------------
+8g. Qué más podríamos aplicar
+-----------------------------------------------------------------------------
+
+Orden recomendado para los próximos ports desde LOLZ:
+
+```
+1. IRQ Sbalance          → kernel/irq/sbalance.c  (balancea IRQs → menos micro-lags)
+2. PSTORE                → CONFIG_PSTORE_RAM      (logs de crash para debuggear)
+3. EROFS kthread+HIPRI   → CONFIG_EROFS_FS_PCPU_* (mejor I/O EROFS)
+4. Extra crypto          → CONFIG_CRYPTO_*        (algoritmos adicionales)
+5. LIRC / RC Core        → CONFIG_LIRC            (control remoto IR)
+6. Backlight KTD3136     → CONFIG_BACKLIGHT_*      (mejor control brillo)
+7. Fingerprint           → CONFIG_FPR_FPC_*, GOODIX (lectores huella)
+8. UCLAMP buckets=20     → CONFIG_UCLAMP_BUCKETS_COUNT
+9. Trace GPU + GKI GPU   → CONFIG_TRACE_GPU_MEM, GKI_HIDDEN_GPU_CONFIGS
+10. Opcionales           → sony_ff, compat_vdso, compresión initramfs
+```
+
+De estos, **IRQ Sbalance** es el que más impacto perceptible tendría (reduce
+micro-congelamientos al distribuir interrupciones entre núcleos eficientemente)
+y **PSTORE** es el más útil para debugging futuros.

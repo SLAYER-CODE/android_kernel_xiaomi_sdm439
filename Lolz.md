@@ -166,6 +166,54 @@ AOSPA no tiene estas líneas. Requiere verificar si el código soporta más buck
 
 ---
 
+## Clasificación por Impacto/Riesgo (Tiers)
+
+### 🟢 TIER 1 — Definitivamente vale la pena ✅
+
+| Feature | Impacto | Riesgo | Estado |
+|---------|---------|--------|--------|
+| **Schedutil rate limits** (UP=500, DOWN=1000) | 🔥 Alto | 🟢 Muy bajo | ✅ Aplicado |
+| **Dead Code Elimination** | 🟡 Medio | 🟢 Muy bajo | ✅ Aplicado |
+| **CFQ Group IO** | 🔥 Alto | 🟢 Muy bajo | ✅ Aplicado |
+| **Simple LMK** | 🔥 Alto | 🟡 Medio | ✅ Aplicado |
+| **Devfreq Boost** | 🔥 Alto | 🟢 Bajo | ✅ Aplicado |
+| **BBR default TCP** | 🟡 Medio | 🟢 Muy bajo | ✅ Aplicado |
+
+### 🟡 TIER 2 — Vale la pena, pendiente
+
+| Feature | Impacto | Riesgo | Esfuerzo | Archivos |
+|---------|---------|--------|----------|----------|
+| **IRQ Sbalance** | 🟡 Medio | 🟢 Bajo | 3 archivos | `kernel/irq/sbalance.c` + Kconfig/Makefile |
+| **PSTORE (RAM+console+pmsg)** | 🔥 Debug | 🟢 Muy bajo | Config | `CONFIG_PSTORE_RAM`, `_CONSOLE`, `_PMSG` |
+| **EROFS kthread + HIPRI** | 🟡 Medio | 🟢 Bajo | Config | `CONFIG_EROFS_FS_PCPU_KTHREAD`, `_HIPRI` |
+| **Extra crypto** (ChaCha20, CMAC, CTR, XCBC) | 🟢 Bajo | 🟢 Muy bajo | Config | `CONFIG_CRYPTO_*` |
+| **LIRC / RC Core** | 🟢 Bajo | 🟢 Muy bajo | Config | `CONFIG_LIRC`, `CONFIG_RC_CORE` |
+| **Backlight KTD3136 + TI LMU** | 🟡 Medio | 🟢 Bajo | Config | `CONFIG_BACKLIGHT_KTD3136_MI439` |
+| **Fingerprint (FPC + Goodix)** | 🟢 Bajo | 🟢 Muy bajo | Config | `CONFIG_FPR_FPC_MI439`, `GOODIX` |
+| **UCLAMP buckets=20** | 🟢 Bajo | 🟢 Bajo | Config | `CONFIG_UCLAMP_BUCKETS_COUNT=20` |
+| **RT Softirq Aware Scheduling** | 🟡 Medio | 🟢 Bajo | Bajo | Parche scheduler pequeño |
+
+### 🔵 TIER 3 — Poco impacto, opcionales
+
+| Feature | Impacto | Riesgo | Esfuerzo |
+|---------|---------|--------|----------|
+| `CONFIG_TRACE_GPU_MEM` | 🟢 Debug GPU | 🟢 Muy bajo | Config |
+| `CONFIG_GKI_HIDDEN_GPU_CONFIGS` | 🟢 Bajo | 🟢 Muy bajo | Config |
+| Compresión initramfs LZMA/XZ | 🟢 Bajo | 🟢 Muy bajo | Config |
+| `CONFIG_SONY_FF` (control PS) | 🟢 Bajo | 🟢 Muy bajo | Config |
+| `CONFIG_COMPAT_VDSO` | 🟢 Bajo | 🟢 Muy bajo | Config |
+
+### 🔴 TIER 4 — NO recomendado
+
+| Feature | Riesgo | Razón |
+|---------|--------|-------|
+| ⚠️ **Fast Charge Forzado** (`fastchg.h`) | 🔴 ALTO | Fuerza corriente sin negociación, puede dañar USB |
+| ⚠️ **CASS Scheduler** | 🔴 ALTO | Inestable en 4.19, bootloop potencial, WALT ya cumple |
+| ⚠️ **CPU Input Boost (LOLZ custom)** | 🔴 Innecesario | AOSPA ya tiene `CONFIG_CPU_BOOST=y`, conflicto |
+| ⚠️ **PELT Compatibility Layer** | 🔴 Medio-Alto | Complejidad innecesaria, balanceo silencioso dañado |
+
+---
+
 ## Dónde encontrar los archivos en LOLZ
 
 ```
