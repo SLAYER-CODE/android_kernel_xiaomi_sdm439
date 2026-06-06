@@ -675,3 +675,53 @@ Orden recomendado para los próximos ports desde LOLZ:
 De estos, **IRQ Sbalance** es el que más impacto perceptible tendría (reduce
 micro-congelamientos al distribuir interrupciones entre núcleos eficientemente)
 y **PSTORE** es el más útil para debugging futuros.
+
+------------------------------------------------------------------------------
+8h. Solución de problemas: Revertir features
+------------------------------------------------------------------------------
+
+Si una feature funciona mal o causa problemas (bootloop, lag, etc.), podés
+volver atrás revirtiendo los commits correspondientes. Cada feature está
+en su propio commit, así que podés elegir cuáles mantener.
+
+**Resumen de commits por feature:**
+
+| Feature | Commit | Prioridad |
+|---------|--------|-----------|
+| Simple LMK | `25f656cd7` | 🔥 Alta — mejora RAM crítica |
+| Devfreq Boost | `1c7182701` | 🟡 Media — UI más fluida |
+| BBR TCP + CFQ IO | `10917f0a2` | 🟢 Baja — útil pero prescindible |
+| lolz-compilacion docs | `59d6936a7` | 📄 Solo documentación |
+| Tier 1-4 classification | `20dd79a06` | 📄 Solo documentación |
+| README section 8 | `9dff6bf01` | 📄 Solo documentación |
+
+**Cómo revertir una feature específica:**
+
+```bash
+# Ejemplo: revertir BBR+CFQ (el más seguro de sacar si hay problemas)
+git revert --no-edit 10917f0a2
+
+# Ejemplo: revertir Devfreq Boost
+git revert --no-edit 1c7182701
+
+# Ejemplo: revertir Simple LMK (último recurso)
+git revert --no-edit 25f656cd7
+
+# Si necesitás sacar TODO lo de LOLZ de una:
+git revert --no-edit 20dd79a06 9dff6bf01 59d6936a7 10917f0a2 1e01a69b8 \
+  1c7182701 5a866574d 25f656cd7 3578c1883
+```
+
+> **Consejo:** No revertís el kernel base, solo las features. Si revertís
+> Simple LMK, el kernel vuelve a usar el LMK stock de Android. Si revertís
+> BBR, vuelve a CUBIC. No perdés ninguna funcionalidad del kernel AOSPA
+> original.
+
+**Orden recomendado para sacar features (de menos a más importante):**
+
+1. **BBR+CFQ** (`10917f0a2`) — Perdés mejor throughput LTE y prioridad I/O,
+   pero el teléfono funciona igual que antes.
+2. **Devfreq Boost** (`1c7182701`) — Perdés boost al tocar la pantalla,
+   la UI se siente un poco menos fluida.
+3. **Simple LMK** (`25f656cd7`) — Perdés la mejor gestión de RAM.
+   Si tenés 4 GB y no notás lags, es el que más impacto tiene.
