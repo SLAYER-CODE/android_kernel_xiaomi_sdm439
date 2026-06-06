@@ -452,3 +452,150 @@ en que KernelSU no funcionaba (antes del fix):
 | `tombstones.tar.gz` | Tombstones (crashes de apps nativas) |
 | `filesystems.txt` | Sistemas de archivos |
 | `ksu_size.txt` | Tamaño de binarios KSU |
+
+===========================================================================
+8. Compilación LOLZ v29 — Mejoras al kernel
+===========================================================================
+
+Esta sección documenta el port de features del kernel LOLZ v29 (Jprime)
+hacia AOSPA con KSU-Next. LOLZ es un kernel custom para SDM439 con
+optimizaciones que no están en el AOSPA stock.
+
+---------------------------------------------------------------------------
+8a. Simple LMK (Simple Android Low Memory Killer)
+---------------------------------------------------------------------------
+
+Reemplaza el LMK stock de Android. Mata procesos en kernelspace usando
+notificaciones de vmpressure, sin esperar a que lmkd en userspace reaccione.
+Es más rápido, mata menos procesos priorizando por adj + tamaño, y reduce
+el jank en dispositivos con 3-4 GB de RAM.
+
+**Archivos portados:**
+
+| Archivo | Origen (LOLZ) | Destino (AOSPA) |
+|---------|---------------|------------------|
+| simple_lmk.c | `drivers/android/simple_lmk.c` | `drivers/android/simple_lmk.c` |
+| simple_lmk.h | `include/linux/simple_lmk.h` | `include/linux/simple_lmk.h` |
+| task_struct field | `include/linux/sched.h:1517` | `include/linux/sched.h:1521` |
+| fork.c hook | `kernel/fork.c:1049` | `kernel/fork.c:1067` |
+| Kconfig | `drivers/android/Kconfig:83-114` | `drivers/android/Kconfig:57-88` |
+| Makefile | `drivers/android/Makefile:7` | `drivers/android/Makefile:5` |
+
+**Diferencias con el original:**
+
+1. Dependencias Kconfig eliminadas. LOLZ tenía:
+   ```
+   depends on !ANDROID_LOW_MEMORY_KILLER && !MEMCG && !PSI
+   ```
+   AOSPA tiene `CONFIG_PSI=y` y `CONFIG_MEMCG=y`. Simple LMK no necesita
+   PSI (usa vmpressure) ni memcg. Se dejó solo `!ANDROID_LOW_MEMORY_KILLER`.
+
+2. `psi.c` no se usó. LOLZ incluye un stub de PSI para `/proc/pressure/`.
+   AOSPA ya tiene PSI real del kernel, incluirlo causaría conflicto.
+
+3. `simple_lmk_next` agregado a `struct task_struct` en `include/linux/sched.h`.
+
+4. `simple_lmk_mm_freed()` llamado desde `__mmput()` en `kernel/fork.c`
+   después de `exit_mmap()`.
+
+**Errores durante el port:**
+- `simple_lmk_next` no existía en task_struct → agregado manualmente
+- PSI dependency conflict → eliminado `!PSI` del Kconfig
+- MEMCG dependency conflict → eliminado `!MEMCG` del Kconfig
+- olddefconfig descartaba las configs por las dependencias rotas →
+  solucionado al eliminar las dependencias
+
+---------------------------------------------------------------------------
+8b. Devfreq Boost
+---------------------------------------------------------------------------
+
+Al tocar la pantalla, sube la frecuencia del bus DDR para reducir latencia
+en la UI. También da un boost al desbloquear la pantalla (wake boost).
+Funciona registrando un handler de input y un notifier de framebuffer.
+
+**Archivos portados:**
+
+| Archivo | Origen (LOLZ) | Destino (AOSPA) |
+|---------|---------------|------------------|
+| devfreq_boost.c | `drivers/devfreq/devfreq_boost.c` | `drivers/devfreq/devfreq_boost.c` |
+| devfreq_boost.h | `include/linux/devfreq_boost.h` | `include/linux/devfreq_boost.h` |
+| devfreq.h fields | `include/linux/devfreq.h:169-170` | `include/linux/devfreq.h:170-172` |
+| devbw hook | `drivers/devfreq/devfreq_devbw.c:183-184` | `drivers/devfreq/devfreq_devbw.c:184-185` |
+| Kconfig | `drivers/devfreq/Kconfig` | `drivers/devfreq/Kconfig:252-280` |
+| Makefile | `drivers/devfreq/Makefile` | `drivers/devfreq/Makefile:29` |
+
+**Diferencias con el original:** Ninguna. El código se copió sin cambios.
+Solo se agregaron `is_boost_device` y `max_boost` al `struct devfreq` en
+`include/linux/devfreq.h`.
+
+**Errores durante el port:**
+- `is_boost_device` / `max_boost` no existían en devfreq struct →
+  agregados protegidos por `#ifdef CONFIG_DEVFREQ_BOOST`
+- `asm/types.h` no encontrado durante build (error general del toolchain
+  con `O=out`) → copiar headers generados al out/ directory
+
+---------------------------------------------------------------------------
+8c. BBR default TCP + CFQ Group IO
+---------------------------------------------------------------------------
+
+**BBR (Bottleneck Bandwidth and Round-trip):** Reemplaza CUBIC como
+algoritmo de control de congestión TCP default. En LTE/4G donde hay
+pérdida de paquetes, CUBIC reduce velocidad asumiendo congestión. BBR
+mide el ancho de banda real y no se confunde. Mejora throughput y latencia
+en conexiones móviles.
+
+**CFQ Group IO Scheduling:** Activa planificación de I/O por cgroups.
+Los procesos de foreground tienen prioridad sobre background al acceder
+al almacenamiento. Reduce lag cuando hay escritura en segundo plano
+(ej. actualización de apps mientras usás el teléfono).
+
+**Config:**
+```kconfig
+CONFIG_DEFAULT_BBR=y
+CONFIG_DEFAULT_TCP_CONG="bbr"
+CONFIG_CFQ_GROUP_IOSCHED=y
+```
+
+**Errores:** Ninguno. Solo cambios de configuración.
+
+---------------------------------------------------------------------------
+8d. Features de LOLZ NO portadas
+---------------------------------------------------------------------------
+
+**CASS Scheduler** ❌
+Planificador big.LITTLE alternativo. No se portó porque AOSPA ya tiene
+WALT + EAS + schedutil que hacen un trabajo adecuado en SDM439. CASS
+no convive bien con WALT y está poco testado en 4.19. Riesgo de bootloop.
+
+**PELT Compatibility Layer** ❌
+Capa para coexistencia WALT+PELT. No se portó porque WALT ya es suficiente,
+y la capa de compatibilidad agrega complejidad con riesgo silencioso
+(balanceo dañado sin síntomas obvios).
+
+**RT Softirq Aware Scheduling** ✅ Pendiente (recomendado)
+Prioriza tareas RT (audio, input) cuando hay softirqs pendientes.
+Mejora latencia de audio y touch en SDM439 donde el modem genera muchos
+softirqs de red. Parche pequeño y localizado, falla seguro. Pendiente
+para un futuro port.
+
+**UCLAMP buckets=20** ❌
+Aumenta granularidad de uclamp de 5 a 20 buckets. No se portó porque
+Android no usa uclamp con granularidad fina. Sin beneficio real.
+
+---------------------------------------------------------------------------
+8e. Resumen final
+---------------------------------------------------------------------------
+
+| Feature | Portado | Recomiendo | Riesgo | Motivo |
+|---------|---------|-----------|--------|--------|
+| Simple LMK | ✅ Sí | ✅ | Bajo | Mejora gestión RAM en 3-4 GB |
+| Devfreq Boost | ✅ Sí | ✅ | Bajo | UI más fluida al tocar/desbloquear |
+| BBR default TCP | ✅ Sí | ✅ | Muy bajo | Mejor throughput en LTE |
+| CFQ Group IO | ✅ Sí | ✅ | Muy bajo | Foreground no se traba con I/O background |
+| CASS Scheduler | ❌ No | ❌ | Alto | Bootloop potencial, WALT ya cumple |
+| PELT compat layer | ❌ No | ❌ | Medio-Alto | Complejidad sin beneficio, riesgo silencioso |
+| RT softirq aware | ❌ No (pendiente) | ✅ | Bajo | Mejora latencia audio/input en SDM439 |
+| UCLAMP buckets=20 | ❌ No | ❌ | Muy bajo | Sin beneficio real en Android |
+
+La rama `vauxite-Ksu-Next-Lolz-v29` tiene 4 features portadas de LOLZ.
+La única pendiente que vale la pena es RT Softirq Aware Scheduling.
