@@ -247,6 +247,41 @@ config DEVFREQ_GOV_STATICMAP
 	  This governor votes for the DDR BW based on the device's clock rate
 	  change.
 
+config DEVFREQ_BOOST
+	bool "Devfreq boost support"
+	default n
+	help
+	  Boosts the frequency of various devfreq devices based on input and
+	  screen activity. Works with a device-specific boost device that is
+	  registered with devfreq_register_boost_device().
+
+if DEVFREQ_BOOST
+
+config DEVFREQ_INPUT_BOOST_DURATION_MS
+	int "Input boost duration in milliseconds"
+	range 1 500
+	default 64
+	help
+	  Duration of the input boost in milliseconds. Maximum duration before
+	  the boost is automatically removed.
+
+config DEVFREQ_MSM_CPU_DDR_BW_BOOST_FREQ
+	int "CPU DDR bandwidth boost frequency (MHz)"
+	range 1 9999
+	default 4248
+	help
+	  Frequency in MHz to boost the CPU DDR bandwidth to.
+
+config DEVFREQ_WAKE_BOOST_DURATION_MS
+	int "Wake boost duration in milliseconds"
+	range 1 5000
+	default 300
+	help
+	  Duration of the wake boost in milliseconds. Maximum duration before
+	  the boost is automatically removed.
+
+endif
+
 source "drivers/devfreq/event/Kconfig"
 
 endif # PM_DEVFREQ
