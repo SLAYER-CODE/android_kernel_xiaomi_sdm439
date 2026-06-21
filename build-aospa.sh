@@ -12,7 +12,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 OUT_DIR="$SCRIPT_DIR/out"
 
 # --- Toolchain ---
-ANDROID21="/home/Tiopaz/NewSystem/Movil/Compiladores/ANDROID21"
+ANDROID21="/home/Tiopaz/NewSystem/01_Proyectos/Movil/Compiladores/ANDROID21"
 export PATH="$ANDROID21/bin:$PATH"
 export ARCH=arm64
 export CROSS_COMPILE=aarch64-linux-gnu-
@@ -33,6 +33,10 @@ scripts/config --file "$OUT_DIR/.config" \
     -d CONFIG_KGDB_KDB
 
 make O="$OUT_DIR" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+
+# Copiar generated headers (workaround Clang 19 + O=out)
+mkdir -p "$OUT_DIR/arch/arm64/include"
+cp -r arch/arm64/include/generated "$OUT_DIR/arch/arm64/include/"
 
 # --- KernelSU-Next (manual hooks) ---
 scripts/config --file "$OUT_DIR/.config" \
