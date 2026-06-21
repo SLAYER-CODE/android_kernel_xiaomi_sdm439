@@ -188,6 +188,8 @@ void ilitek_tddi_spi_recovery(void)
 		mutex_lock(&idev->touch_mutex);
 
 	ipio_info("Doing spi recovery\n");
+	ilitek_plat_tp_reset();
+	mdelay(50);
 	if (ilitek_tddi_fw_upgrade_handler(NULL) < 0)
 		ipio_err("FW upgrade failed\n");
 
@@ -221,7 +223,6 @@ static void ilitek_tddi_wq_esd_check(struct work_struct *work)
 	if (idev->esd_recover() < 0) {
 		ipio_err("SPI ACK failed, doing spi recovery\n");
 		ilitek_tddi_spi_recovery();
-		return;
 	}
 	ilitek_tddi_wq_ctrl(WQ_ESD, ENABLE);
 }
