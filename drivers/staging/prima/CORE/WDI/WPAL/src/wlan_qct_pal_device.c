@@ -365,14 +365,10 @@ wpt_status wpalEnableInterrupt
          }
       
         
-         ret = enable_irq_wake(gpEnv->rx_irq);
-         if (ret) {
-            WPAL_TRACE(eWLAN_MODULE_DAL_DATA, eWLAN_PAL_TRACE_LEVEL_ERROR,
-                       "%s: enable_irq_wake failed for RX IRQ",
-                       __func__);
-           gpEnv->rx_isr_enable_partial_failure = 1;
-            /* not fatal -- keep on going */
-         }
+         /* Disabled: enable_irq_wake causes WCNSS to wake system on every
+          * firmware IRQ during suspend, creating an infinite loop. */
+         WPAL_TRACE(eWLAN_MODULE_DAL_DATA, eWLAN_PAL_TRACE_LEVEL_INFO,
+                    "%s: RX IRQ wake disabled\n", __func__);
       }
       else
       {
@@ -394,13 +390,10 @@ wpt_status wpalEnableInterrupt
          }
    
    
-         ret = enable_irq_wake(gpEnv->tx_irq);
-         if (ret) {
-            WPAL_TRACE(eWLAN_MODULE_DAL_DATA, eWLAN_PAL_TRACE_LEVEL_ERROR,
-                       "%s: enable_irq_wake failed for TX IRQ",
-                       __func__);
-            /* not fatal -- keep on going */
-         }
+         /* Disabled: enable_irq_wake causes WCNSS to wake system on every
+          * firmware IRQ during suspend, creating an infinite loop. */
+         WPAL_TRACE(eWLAN_MODULE_DAL_DATA, eWLAN_PAL_TRACE_LEVEL_INFO,
+                    "%s: TX IRQ wake disabled\n", __func__);
       }
       else
       {

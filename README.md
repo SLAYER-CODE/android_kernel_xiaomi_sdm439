@@ -572,7 +572,11 @@ Capa para coexistencia WALT+PELT. No se portó porque WALT ya es suficiente,
 y la capa de compatibilidad agrega complejidad con riesgo silencioso
 (balanceo dañado sin síntomas obvios).
 
-**RT Softirq Aware Scheduling** ✅ Pendiente (recomendado)
+**IRQ Sbalance** ✅ Portado
+Balancea las interrupciones entre núcleos para evitar micro-congelamientos.
+Portado en commit `a2428dbb3`. Mejora la fluidez general del sistema.
+
+**RT Softirq Aware Scheduling** ❌ Pendiente (recomendado)
 Prioriza tareas RT (audio, input) cuando hay softirqs pendientes.
 Mejora latencia de audio y touch en SDM439 donde el modem genera muchos
 softirqs de red. Parche pequeño y localizado, falla seguro. Pendiente
@@ -594,10 +598,11 @@ Android no usa uclamp con granularidad fina. Sin beneficio real.
 | CFQ Group IO | ✅ Sí | ✅ | Muy bajo | Foreground no se traba con I/O background |
 | CASS Scheduler | ❌ No | ❌ | Alto | Bootloop potencial, WALT ya cumple |
 | PELT compat layer | ❌ No | ❌ | Medio-Alto | Complejidad sin beneficio, riesgo silencioso |
+| IRQ Sbalance | ✅ Sí | ✅ | Bajo | Balancea IRQs entre núcleos, menos micro-lags |
 | RT softirq aware | ❌ No (pendiente) | ✅ | Bajo | Mejora latencia audio/input en SDM439 |
 | UCLAMP buckets=20 | ❌ No | ❌ | Muy bajo | Sin beneficio real en Android |
 
-La rama `vauxite-Ksu-Next-Lolz-v29` tiene 4 features portadas de LOLZ.
+La rama `vauxite-Ksu-Next-Lolz-v29` tiene 5 features portadas de LOLZ.
 La única pendiente que vale la pena es RT Softirq Aware Scheduling.
 
 -----------------------------------------------------------------------------
@@ -611,6 +616,7 @@ aplicarse a AOSPA, clasificados por impacto real y riesgo de implementación.
 - Schedutil rate limits (`SCHEDUTIL_UP_RATE_LIMIT=500`, `DOWN=1000`)
 - Dead Code Elimination (`CONFIG_LD_DEAD_CODE_DATA_ELIMINATION=y`)
 - CFQ Group IO (`CONFIG_CFQ_GROUP_IOSCHED=y`)
+- IRQ Sbalance (`kernel/irq/sbalance.c` — portado en `a2428dbb3`)
 
 🟢 **TIER 1 — Definitivamente vale la pena**
 
@@ -625,7 +631,6 @@ aplicarse a AOSPA, clasificados por impacto real y riesgo de implementación.
 
 | Feature | Impacto | Riesgo | Esfuerzo | Archivos involucrados |
 |---------|---------|--------|----------|----------------------|
-| IRQ Sbalance | 🟡 Medio | 🟢 Bajo | 3 archivos | `kernel/irq/sbalance.c`, Kconfig, Makefile |
 | PSTORE (RAM+console+pmsg) | 🟢 Bajo (perf) 🔥 (debug) | 🟢 Muy bajo | Config | `CONFIG_PSTORE_RAM`, `_CONSOLE`, `_PMSG` |
 | EROFS kthread + HIPRI | 🟡 Medio | 🟢 Bajo | Config | `CONFIG_EROFS_FS_PCPU_KTHREAD`, `_HIPRI` |
 | Extra crypto (ChaCha20, CMAC, CTR, XCBC) | 🟢 Bajo | 🟢 Muy bajo | Config | `CONFIG_CRYPTO_CHACHA20POLY1305`, `_CMAC`, etc. |
@@ -660,21 +665,19 @@ aplicarse a AOSPA, clasificados por impacto real y riesgo de implementación.
 Orden recomendado para los próximos ports desde LOLZ:
 
 ```
-1. IRQ Sbalance          → kernel/irq/sbalance.c  (balancea IRQs → menos micro-lags)
-2. PSTORE                → CONFIG_PSTORE_RAM      (logs de crash para debuggear)
-3. EROFS kthread+HIPRI   → CONFIG_EROFS_FS_PCPU_* (mejor I/O EROFS)
-4. Extra crypto          → CONFIG_CRYPTO_*        (algoritmos adicionales)
-5. LIRC / RC Core        → CONFIG_LIRC            (control remoto IR)
-6. Backlight KTD3136     → CONFIG_BACKLIGHT_*      (mejor control brillo)
-7. Fingerprint           → CONFIG_FPR_FPC_*, GOODIX (lectores huella)
-8. UCLAMP buckets=20     → CONFIG_UCLAMP_BUCKETS_COUNT
-9. Trace GPU + GKI GPU   → CONFIG_TRACE_GPU_MEM, GKI_HIDDEN_GPU_CONFIGS
-10. Opcionales           → sony_ff, compat_vdso, compresión initramfs
+1. PSTORE                → CONFIG_PSTORE_RAM      (logs de crash para debuggear)
+2. EROFS kthread+HIPRI   → CONFIG_EROFS_FS_PCPU_* (mejor I/O EROFS)
+3. Extra crypto          → CONFIG_CRYPTO_*        (algoritmos adicionales)
+4. LIRC / RC Core        → CONFIG_LIRC            (control remoto IR)
+5. Backlight KTD3136     → CONFIG_BACKLIGHT_*      (mejor control brillo)
+6. Fingerprint           → CONFIG_FPR_FPC_*, GOODIX (lectores huella)
+7. UCLAMP buckets=20     → CONFIG_UCLAMP_BUCKETS_COUNT
+8. Trace GPU + GKI GPU   → CONFIG_TRACE_GPU_MEM, GKI_HIDDEN_GPU_CONFIGS
+9. Opcionales           → sony_ff, compat_vdso, compresión initramfs
 ```
 
-De estos, **IRQ Sbalance** es el que más impacto perceptible tendría (reduce
-micro-congelamientos al distribuir interrupciones entre núcleos eficientemente)
-y **PSTORE** es el más útil para debugging futuros.
+De estos, **PSTORE** es el más útil para debugging futuros (logs de crash).
+**IRQ Sbalance** ya fue portado (commit `a2428dbb3`).
 
 ------------------------------------------------------------------------------
 8h. Solución de problemas: Revertir features
@@ -690,6 +693,7 @@ en su propio commit, así que podés elegir cuáles mantener.
 |---------|--------|-----------|
 | Simple LMK | `25f656cd7` | 🔥 Alta — mejora RAM crítica |
 | Devfreq Boost | `1c7182701` | 🟡 Media — UI más fluida |
+| IRQ Sbalance | `a2428dbb3` | 🟡 Media — menos micro-lags |
 | BBR TCP + CFQ IO | `10917f0a2` | 🟢 Baja — útil pero prescindible |
 | lolz-compilacion docs | `59d6936a7` | 📄 Solo documentación |
 | Tier 1-4 classification | `20dd79a06` | 📄 Solo documentación |
@@ -723,5 +727,137 @@ git revert --no-edit 20dd79a06 9dff6bf01 59d6936a7 10917f0a2 1e01a69b8 \
    pero el teléfono funciona igual que antes.
 2. **Devfreq Boost** (`1c7182701`) — Perdés boost al tocar la pantalla,
    la UI se siente un poco menos fluida.
-3. **Simple LMK** (`25f656cd7`) — Perdés la mejor gestión de RAM.
+3. **IRQ Sbalance** (`a2428dbb3`) — Perdés balanceo de IRQs, pueden
+   aparecer micro-lags en escenarios de I/O intensiva.
+4. **Simple LMK** (`25f656cd7`) — Perdés la mejor gestión de RAM.
    Si tenés 4 GB y no notás lags, es el que más impacto tiene.
+
+---------------------------------------------------------------------------
+8i. NetHunter
+---------------------------------------------------------------------------
+
+NetHunter (Kali NetHunter) convierte el teléfono en una plataforma de
+pentesting. Necesita drivers específicos en el kernel: monitor mode en
+WiFi, HID attacks, USB gadget, RNDIS, etc.
+
+**Todos los cambios fueron en `vauxite.config`, no en código fuente**
+(excepto el fix de NFS para Clang 19). Todos los drivers van como `=y`
+(built-in), no `=m` (módulo).
+
+**WiFi USB externo:**
+```
+CONFIG_MT7601U=y
+CONFIG_USB_RTL8150=y
+CONFIG_USB_LAN78XX=y
+```
+
+**MAC80211:**
+```
+CONFIG_MAC80211=y
+CONFIG_MAC80211_LEDS=y
+CONFIG_MAC80211_MESH=y
+```
+
+**Bluetooth (HCI USB):**
+```
+CONFIG_BT_HCIBTUSB=y
+CONFIG_BT_HCIBTUSB_BCM=y
+CONFIG_BT_HCIBTUSB_RTL=y
+```
+
+**USB Gadget (HID attacks, RNDIS):**
+```
+CONFIG_USB_GADGET=y
+CONFIG_USB_G_HID=y
+CONFIG_USB_ETH=y
+CONFIG_USB_GADGETFS=y
+CONFIG_USB_CONFIGFS=y
+CONFIG_USB_CONFIGFS_RNDIS=y
+CONFIG_USB_CONFIGFS_HID=y
+CONFIG_USB_CONFIGFS_ECM=y
+CONFIG_USB_CONFIGFS_EEM=y
+```
+
+**Serial / USB-to-serial (consolas, HackRF, SDR):**
+```
+CONFIG_USB_SERIAL=y
+CONFIG_USB_SERIAL_CP210X=y
+CONFIG_USB_SERIAL_FTDI_SIO=y
+CONFIG_USB_SERIAL_PL2303=y
+CONFIG_USB_SERIAL_CH341=y
+```
+
+**HIDRAW (HID attacks de NetHunter):**
+```
+CONFIG_HIDRAW=y
+```
+
+**RNDIS (USB tethering):**
+```
+CONFIG_USB_NET_RNDIS_HOST=y
+```
+
+**NFS (Network File System) — para montar remotamente:**
+```
+CONFIG_NFS_FS=y
+CONFIG_NFS_V4=y
+CONFIG_NFS_V4_1=y
+CONFIG_NFS_V4_2=y
+CONFIG_ROOT_NFS=y
+```
+
+**Network diagnostics:**
+```
+CONFIG_NETLINK_DIAG=y
+CONFIG_VSOCKETS=y
+```
+
+**Commits:**
+- `10f162124` — Add NetHunter kernel configs (MT7601U, BT, USB gadget, MAC80211, NFS, HIDRAW, serial)
+- `2e6d38eaf` — Add missing NetHunter configs: NFS, NETLINK_DIAG, VSOCKETS
+- `a3bb1aae3` — nfs: Fix Clang 19 build (readpage_async_filler void pointer)
+
+---------------------------------------------------------------------------
+9. Correcciones de suspensión y wake-up
+---------------------------------------------------------------------------
+
+El kernel tenía problemas para mantener el estado de suspensión (deep sleep).
+El teléfono se despertaba constantemente por varios subsistemas, causando
+drenaje de batería en reposo. Se identificaron y corrigieron tres problemas:
+
+**9a. WCNSS wakeup loop** (`6da42f7e8`)
+El driver WCNSS (WiFi/Bluetooth) mantenía un bucle infinito de
+suspend/resume: al entrar en suspensión, el módem despertaba al AP,
+que al procesar la interrupción volvía a suspender, y el módem lo
+despertaba inmediatamente otra vez.
+
+**Fix:** Se corrigió la lógica de wakeup en el driver WCNSS para evitar
+el bucle. El AP ahora ignora wakeups espurios del WCNSS cuando está en
+suspensión, rompiendo el ciclo.
+
+**9b. SPS BAM wakeup y MPM misconfigured IRQ** (`4fa31c6b1`)
+Tres problemas en un commit:
+
+1. **SPS BAM** (Shared memory transport): El driver BAM mantenía el
+   dispositivo despierto porque su gestión de wakeup era incorrecta.
+   Se corrigió para que libere correctamente el wakeup source al terminar
+   la transferencia de datos.
+
+2. **MPM IRQ misconfigured** (MSM Power Manager): Una interrupción del
+   MPM estaba configurada incorrectamente como wakeup source, causando
+   que cualquier actividad en el periférico correspondiente despertara
+   el AP aunque no debiera. Se reconfiguró el tipo de IRQ.
+
+3. **WCNSS suspend abort**: Cuando WCNSS entraba en suspensión y recibía
+   un evento de red, abortaba la suspensión en lugar de manejarlo como
+   un wakeup normal. Se corrigió para que el evento sea tratado como
+   wakeup en lugar de abortar la suspensión.
+
+**Resultado:** El teléfono ahora mantiene deep sleep correctamente.
+Antes de los fixes, el tiempo en suspensión era ~30-40% del tiempo total
+(se la pasaba despertando y volviendo a dormir). Después, supera el 90%
+en deep sleep durante la noche.
+
+**Commits:**
+- `6da42f7e8` — Fix: Prevent WCNSS wakeup loop
+- `4fa31c6b1` — Fixes: SPS BAM wakeup, MPM misconfigured IRQ, WCNSS suspend abort
