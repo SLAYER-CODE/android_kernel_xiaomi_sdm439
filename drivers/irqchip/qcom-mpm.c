@@ -28,6 +28,7 @@
 #include <soc/qcom/rpm-notifier.h>
 #include <soc/qcom/lpm_levels.h>
 #include <soc/qcom/mpm.h>
+#include <linux/wakeup_reason.h>
 #define CREATE_TRACE_POINTS
 #include "trace/events/mpm.h"
 
@@ -506,6 +507,13 @@ static irqreturn_t msm_mpm_irq(int irq, void *dev_id)
 			desc = apps_irq ?
 				irq_to_desc(apps_irq) : NULL;
 
+			if (!apps_irq)
+				pr_warn("MPM: unhandled wakeup pin %d\n",
+					mpm_irq);
+
+			if (desc)
+				log_irq_wakeup_reason(apps_irq);
+
 			if (desc && !irqd_is_level_type(&desc->irq_data))
 				irq_set_irqchip_state(apps_irq,
 						IRQCHIP_STATE_PENDING, true);
@@ -564,17 +572,8 @@ static int msm_mpm_init(struct device_node *node)
 		goto ipc_irq_err;
 	}
 
-	ret = irq_set_irq_wake(dev->ipc_irq, 1);
-	if (ret) {
-		pr_err("failed to set wakeup irq %lu: %d\n",
-			dev->ipc_irq, ret);
-		goto set_wake_irq_err;
-	}
-
 	return register_system_pm_ops(&pm_ops);
 
-set_wake_irq_err:
-	free_irq(dev->ipc_irq, msm_mpm_irq);
 ipc_irq_err:
 	iounmap(dev->mpm_ipc_reg);
 ipc_reg_err:

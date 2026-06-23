@@ -2039,19 +2039,31 @@ EXPORT_SYMBOL(wcnss_resume_notify);
 
 static int wcnss_wlan_suspend(struct device *dev)
 {
+	int ret = 0;
+
 	if (penv && dev && (dev == &penv->pdev->dev) &&
 	    penv->smd_channel_ready &&
-	    penv->pm_ops && penv->pm_ops->suspend)
-		return penv->pm_ops->suspend(dev);
+	    penv->pm_ops && penv->pm_ops->suspend) {
+		ret = penv->pm_ops->suspend(dev);
+		if (ret)
+			pr_warn("wcnss_wlan: suspend failed (%d), continuing\n",
+				ret);
+	}
 	return 0;
 }
 
 static int wcnss_wlan_suspend_noirq(struct device *dev)
 {
+	int ret = 0;
+
 	if (penv && dev && (dev == &penv->pdev->dev) &&
 	    penv->smd_channel_ready &&
-	    penv->pm_ops && penv->pm_ops->suspend_noirq)
-		return penv->pm_ops->suspend_noirq(dev);
+	    penv->pm_ops && penv->pm_ops->suspend_noirq) {
+		ret = penv->pm_ops->suspend_noirq(dev);
+		if (ret)
+			pr_warn("wcnss_wlan: suspend_noirq failed (%d), continuing\n",
+				ret);
+	}
 	return 0;
 }
 
@@ -2076,14 +2088,14 @@ static int wcnss_wlan_resume_noirq(struct device *dev)
 void wcnss_prevent_suspend(void)
 {
 	if (penv)
-		; /* __pm_stay_awake(penv->wcnss_wake_lock); */
+		__pm_stay_awake(penv->wcnss_wake_lock);
 }
 EXPORT_SYMBOL(wcnss_prevent_suspend);
 
 void wcnss_allow_suspend(void)
 {
 	if (penv)
-		; /* __pm_relax(penv->wcnss_wake_lock); */
+		__pm_relax(penv->wcnss_wake_lock);
 }
 EXPORT_SYMBOL(wcnss_allow_suspend);
 
@@ -2881,6 +2893,22 @@ nv_download:
 static int wcnss_pm_notify(struct notifier_block *b,
 			   unsigned long event, void *p)
 {
+	switch (event) {
+	case PM_SUSPEND_PREPARE:
+		down_write(&wcnss_pm_sem);
+		if (penv->wake_state && penv->ops)
+			qcom_smem_state_update_bits(penv->wake_state,
+						    AWAKE_BIT, 0);
+		break;
+
+	case PM_POST_SUSPEND:
+		up_write(&wcnss_pm_sem);
+		if (penv->wake_state && penv->ops)
+			qcom_smem_state_update_bits(penv->wake_state, AWAKE_BIT,
+						    AWAKE_BIT);
+		break;
+	}
+
 	return NOTIFY_DONE;
 }
 
@@ -3051,7 +3079,7 @@ wcnss_trigger_config(struct platform_device *pdev)
 	INIT_WORK(&penv->wcnssctrl_nvbin_dnld_work, wcnss_nvbin_dnld_main);
 	INIT_DELAYED_WORK(&penv->wcnss_pm_qos_del_req, wcnss_pm_qos_enable_pc);
 
-	/* penv->wcnss_wake_lock = wakeup_source_register(&pdev->dev, "wcnss"); */
+	penv->wcnss_wake_lock = wakeup_source_register(&pdev->dev, "wcnss");
 	/* Add pm_qos request to disable power collapse for DDR */
 	wcnss_disable_pc_add_req();
 
@@ -3387,7 +3415,7 @@ fail_ioremap2:
 	if (penv->fiq_reg)
 		iounmap(penv->fiq_reg);
 fail_ioremap:
-	/* wakeup_source_unregister(penv->wcnss_wake_lock); */
+	wakeup_source_unregister(penv->wcnss_wake_lock);
 fail_res:
 	if (!has_pronto_hw)
 		wcnss_gpios_config(penv->gpios_5wire, false);
@@ -3779,8 +3807,6 @@ wcnss_wlan_probe(struct platform_device *pdev)
 		wcnss_log(ERR, "cannot handle multiple devices.\n");
 		return -ENODEV;
 	}
-
-	device_init_wakeup(&pdev->dev, false);
 
 	/* create an environment to track the device */
 	penv = devm_kzalloc(&pdev->dev, sizeof(*penv), GFP_KERNEL);
